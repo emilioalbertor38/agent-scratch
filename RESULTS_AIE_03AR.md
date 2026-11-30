@@ -125,3 +125,36 @@ No se encontraron capturas ni logs live de `/health`, de una respuesta con `Fuen
 ### Conclusión
 
 La configuración quedó preparada para desplegar el equipo 09 con dominio `loans`: imagen `team-09/agent:3aa118c2dec41381f790db6d387f3fc839b9e97c`, runtime `agent_framework`, conocimiento mediante Azure AI Search y persistencia de la conversación en Cosmos DB. GitHub Actions confirmó el éxito del pipeline y de la revisión activa.
+
+
+
+## Sesión 10 — Trazas por turno y dashboard
+
+Equipo: `team-09`. App Insights: `appi-team-09`. Los cuatro casos contra el agente desplegado (paso 8).
+
+| Caso | `operation_Id` | Latencia (ms) | Tokens de entrada | Tokens de salida | Tools | Error | Observaciones |
+|---|---|---|---|---|---|---|---|
+| Saludo | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | No hay una traza exportada de este caso en la evidencia disponible. |
+| Consulta con retrieval | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | No hay una traza exportada de este caso en la evidencia disponible. |
+| Llamada a tool | Sin dato live | Sin dato live | Sin dato live | Sin dato live | `get_charged_fees:ok` (prueba local) | Sin error en la prueba local | El test verifica el span hijo y dos llamadas al modelo; no aporta medidas del agente desplegado. |
+| Error controlado | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | `upstream` (prueba local) | El test verifica span con estado de error y excepción registrada; no aporta un `operation_Id` de Azure. |
+
+En **Observaciones**, una línea: lo que llamó la atención de la traza (qué se llevó el tiempo, la dependencia que falló, si el
+error permite ubicar el turno). En **Tools**, `—` si el turno no llamó ninguna.
+
+### Lo que dice el workbook
+
+| Panel | Lo que viste |
+|---|---|
+| Latencia p95 por intención | Sin dato: no hay resultados exportados del workbook para calcular o leer el p95. |
+| Tokens por turno | Los tests verifican que los atributos de tokens reflejen el `Usage` del turno; no incluyen conteos reales del agente desplegado. |
+| Dónde se va el tiempo de un turno | No determinable sin las trazas live y sus spans de dependencias. |
+| Tools con error | Sin dato del workbook; los tests locales comprueban el span de una tool exitosa y un error de turno `upstream`. |
+
+### ¿Qué optimizarías primero y por qué?
+
+Primero confirmaría que App Insights está recibiendo los cuatro turnos y que el workbook los correlaciona. Con datos reales, priorizaría la dependencia que más contribuya al p95 o concentre errores; sin esas métricas no se puede justificar una optimización concreta.
+
+### Conclusión
+
+Las 7 pruebas de trazabilidad y configuración de Azure Monitor pasaron. Verifican los spans del turno y de la decisión, los spans hijos de tools, atributos de uso y el registro de errores. No hay exportación ni resultados del workbook del agente desplegado en la evidencia disponible, así que los `operation_Id`, latencias, tokens live y paneles quedan sin dato.
