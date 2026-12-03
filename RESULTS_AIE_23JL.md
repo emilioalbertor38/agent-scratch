@@ -122,3 +122,38 @@ La imagen `agent:local` (paso 4) arranca con `Foundry auth provider: entra_id` y
 ### Conclusión
 
 El agente del equipo corre en Azure (`ca-agent-chat-09`) con la imagen de `main` y entra a Foundry, AI Search, el MCP compartido y Cosmos DB con su identidad administrada, sin api keys ni secretos en el repo. El historial y la acción pendiente viven en Cosmos DB: la aprobación funcionó después de reiniciar `uvicorn`, y contra Azure el agente respondió con Fuentes y registró `LOA-9001` tras la aprobación del asesor. Quedan dos mejoras: el agente afirma que la solicitud quedó registrada aunque el MCP devuelva error, y la Container App escala a cero, lo que hace lento el primer pedido.
+
+## Sesión 10 — Trazas por turno y dashboard
+
+Equipo: `team-09`. App Insights: `appi-team-09`. Fecha: 2026-12-03 (UTC).
+
+**De dónde salen los datos.** Corrí primero los cuatro casos contra el agente desplegado (`ca-agent-chat-09`, revisión `ca-agent-chat-09--0000002`). Respondió bien, pero su imagen (`team-09/agent:3aa118c`, merge de `equipo-09` del 26/11) no trae el código de la sesión 10: en `appi-team-09` no llegó ningún span de esas pruebas (la última telemetría previa era del 01/12, de un `python.exe` local). Por eso las trazas de la tabla vienen del agente **local** de esta rama (`uvicorn` con `APPLICATIONINSIGHTS_CONNECTION_STRING` de `appi-team-09` en `.env`, `AGENT_RUNTIME=react`, dominio `loans`, Foundry, AI Search, Cosmos DB y MCP reales), corrido a las 04:18 UTC.
+
+| Caso | `operation_Id` | Latencia (ms) | Tokens de entrada | Tokens de salida | Tools | Error | Observaciones |
+|---|---|---|---|---|---|---|---|
+| Saludo | `5d1ee654b9e02978d3c9ef0114c6f98b` | 9727 | 1397 | 119 | — | — | Primer turno tras levantar el agente: el modelo solo tomó 2202 ms; Cosmos (9 llamadas, 1324 ms) y embeddings (1312 ms) suman más que en los demás turnos y el resto es arranque en frío. En el desplegado el mismo saludo tardó 2760 ms (el primer intento dio timeout por arranque en frío). |
+| Consulta con retrieval | `74c59bffe5f9b55f9cb24705e45496fc` | 8415 | 1500 | 892 | — | — | El modelo se lleva 5321 ms de 8415; AI Search (199 ms) y embeddings (590 ms) pesan poco. Tres citas de `personal-loan-requirements.pdf`. Desplegado: 6736 ms, 1500/561 tokens. |
+| Llamada a tool | `1f7d57d38f3d741370f6587a4ffd651d` (falló) y `c1514102e6d7478f9f77def0588b6220` (reintento) | 32439 y 10554 | 5050 y 3341 | 848 y 824 | `simulate_installment:error simulate_installment:error` y `simulate_installment:ok` | — (el turno terminó bien; los spans `tool simulate_installment` quedaron con `success=False`) | En el primer intento las dos llamadas al MCP tardaron ~10.5 s cada una (timeout, "El servicio del banco no responde"): el MCP se llevó 21050 ms del turno. En el reintento la tool tardó 700 ms (cuota S/ 910.46) y el modelo 6948 ms. En el desplegado pasó lo mismo: primer intento con error (28894 ms), reintento ok (7375 ms). |
+| Error controlado | `af000d0cfa52831a825dd15681f4e0cb` | 126 | — | — | — | `not_found` (HTTP 404) | Queda un span `chat.decision` con `success=False` y `agent.error=not_found`, así que el error se ubica por su `operation_Id`; solo hizo una lectura a Cosmos (117 ms). En el desplegado también respondió 404 `not_found`. |
+
+En **Observaciones**, una línea: lo que llamó la atención de la traza (qué se llevó el tiempo, la dependencia que falló, si el
+error permite ubicar el turno). En **Tools**, `—` si el turno no llamó ninguna.
+
+### Lo que dice el workbook
+
+Leído con consultas KQL equivalentes a los paneles, sobre la última hora de `appi-team-09` (solo los turnos locales de arriba; son pocos turnos, así que el p95 es casi el valor máximo).
+
+| Panel | Lo que viste |
+|---|---|
+| Latencia p95 por intención | `data_query` 32439 ms (2 turnos), `greeting` 9727 ms (1), `product_question` 8415 ms (1). |
+| Tokens por turno | Promedio de 4 turnos `chat.turn`: 2822 de entrada y 670.75 de salida. El turno de tool con dos reintentos fallidos es el más caro (5050 de entrada). |
+| Dónde se va el tiempo de un turno | Llamadas al modelo `POST /openai/v1/chat/completions`: 7 llamadas, 22693 ms en total (p95 5321 ms). Le sigue el MCP `POST /mcp`: 7 llamadas, 21742 ms (p95 10149 ms), casi todo del turno con timeouts. Cosmos, embeddings y AI Search quedan por debajo de ~1.3 s por turno. |
+| Tools con error | `tool simulate_installment`: 3 llamadas, 2 con error (ambas del primer intento, por timeout del servicio del banco). |
+
+### ¿Qué optimizarías primero y por qué?
+
+El timeout del MCP en la tool: cada llamada fallida esperó ~10.5 s y el modelo la reintentó, así que un turno de simulación pasó de ~10 s a ~32 s y consumió ~1700 tokens de entrada más. Bajaría el timeout de la tool o cortaría el reintento cuando el servicio no responde, y revisaría el arranque en frío del MCP, porque en ambos agentes la primera llamada falló y la siguiente funcionó. Después de eso, el tiempo se va en el modelo, que es lo siguiente a mirar.
+
+### Conclusión
+
+Con el código de la sesión 10 (`uv run pytest`: 151 passed), cada turno deja un span `chat.turn` con la intención, los tokens y las tools; cada tool deja un span hijo y cada decisión del asesor un span `chat.decision`. Todo se puede leer en `appi-team-09` por `operation_Id`. El agente desplegado todavía corre la imagen `3aa118c` sin esa instrumentación: hasta redesplegar esta rama, sus turnos no aparecen en App Insights.
