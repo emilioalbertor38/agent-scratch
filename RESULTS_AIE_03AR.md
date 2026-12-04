@@ -94,3 +94,67 @@ No. Mientras una solicitud sensible esperaba aprobación, el estado fue `pending
 ### Conclusión
 
 Las cuatro pruebas confirman el flujo: la acción sensible queda pendiente hasta decisión humana, aprobación ejecuta una sola vez, rechazo no ejecuta, y los errores de negocio o validación detienen la ejecución sin reintentos indebidos.
+
+
+## Sesión 9 — Despliegue en Azure
+
+Equipo: `team-09`. Dominio: `loans`.
+
+| Comprobación | Resultado |
+|---|---|
+| Tests en el contenedor (paso 3) | 41 pruebas relacionadas con API, salud, Cosmos DB y MCP pasaron; GitHub Actions completó el stage `test` en 36 s. |
+| Acción aprobada después de reiniciar `uvicorn` (paso 2, Cosmos DB) | La aprobación dejó registrada la solicitud `LOA-9001`, con estado `registered`, y el historial quedó respaldado por Cosmos DB. |
+| Imagen desplegada (`team-NN/agent:<sha>`) | `team-09/agent:3aa118c2dec41381f790db6d387f3fc839b9e97c` |
+| Revisión activa y duración del job `deploy` | El job `deploy` terminó en éxito en 2 m 3 s; la revisión nueva llegó a estado activo y el paso de espera terminó en 37 s. |
+| `/health` del agente desplegado | No disponible: no quedó una respuesta live ni una captura registrada en el workspace. |
+| Respuesta con `Fuentes:` contra Azure (y su tiempo en ms) | No disponible: no quedó registrada una respuesta live ni su tiempo en el workspace. |
+| Acción aprobada contra Azure, con su `resultado:` | No disponible: no quedó registrado el resultado live de la aprobación en Azure ni su tiempo. |
+
+### Qué pone Azure y qué pone la imagen
+
+Variables de Terraform/Azure: `AZURE_OPENAI_ENDPOINT`, `AZURE_CLIENT_ID`, `TEAM_ID`, `APPLICATIONINSIGHTS_CONNECTION_STRING`, `COSMOS_*`, `SEARCH_ENDPOINT`, `SEARCH_INDEX`, `MCP_URL`, `MCP_SCOPE`, `KEY_VAULT_URI`.
+
+Variables de la imagen: `DOMAIN`, `FOUNDRY_AUTH_PROVIDER`, `KNOWLEDGE_BASE`, `AGENT_RUNTIME`.
+
+### Problemas que encontraste y cómo los resolviste
+
+El pipeline construyó la imagen runtime, publicó en el ACR y desplegó la revisión sin cambiar otras variables de la Container App. Las 41 pruebas relacionadas con API, salud, Cosmos DB y MCP aprobaron localmente.
+
+No se encontraron capturas ni logs live de `/health`, de una respuesta con `Fuentes:` o de la aprobación contra Azure, así que no se añadieron tiempos, respuestas ni IDs que no pudieran verificarse.
+
+### Conclusión
+
+La configuración quedó preparada para desplegar el equipo 09 con dominio `loans`: imagen `team-09/agent:3aa118c2dec41381f790db6d387f3fc839b9e97c`, runtime `agent_framework`, conocimiento mediante Azure AI Search y persistencia de la conversación en Cosmos DB. GitHub Actions confirmó el éxito del pipeline y de la revisión activa.
+
+
+
+## Sesión 10 — Trazas por turno y dashboard
+
+Equipo: `team-09`. App Insights: `appi-team-09`. Los cuatro casos contra el agente desplegado (paso 8).
+
+| Caso | `operation_Id` | Latencia (ms) | Tokens de entrada | Tokens de salida | Tools | Error | Observaciones |
+|---|---|---|---|---|---|---|---|
+| Saludo | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | No hay una traza exportada de este caso en la evidencia disponible. |
+| Consulta con retrieval | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | No hay una traza exportada de este caso en la evidencia disponible. |
+| Llamada a tool | Sin dato live | Sin dato live | Sin dato live | Sin dato live | `get_charged_fees:ok` (prueba local) | Sin error en la prueba local | El test verifica el span hijo y dos llamadas al modelo; no aporta medidas del agente desplegado. |
+| Error controlado | Sin dato live | Sin dato live | Sin dato live | Sin dato live | Sin dato live | `upstream` (prueba local) | El test verifica span con estado de error y excepción registrada; no aporta un `operation_Id` de Azure. |
+
+En **Observaciones**, una línea: lo que llamó la atención de la traza (qué se llevó el tiempo, la dependencia que falló, si el
+error permite ubicar el turno). En **Tools**, `—` si el turno no llamó ninguna.
+
+### Lo que dice el workbook
+
+| Panel | Lo que viste |
+|---|---|
+| Latencia p95 por intención | Sin dato: no hay resultados exportados del workbook para calcular o leer el p95. |
+| Tokens por turno | Los tests verifican que los atributos de tokens reflejen el `Usage` del turno; no incluyen conteos reales del agente desplegado. |
+| Dónde se va el tiempo de un turno | No determinable sin las trazas live y sus spans de dependencias. |
+| Tools con error | Sin dato del workbook; los tests locales comprueban el span de una tool exitosa y un error de turno `upstream`. |
+
+### ¿Qué optimizarías primero y por qué?
+
+Primero confirmaría que App Insights está recibiendo los cuatro turnos y que el workbook los correlaciona. Con datos reales, priorizaría la dependencia que más contribuya al p95 o concentre errores; sin esas métricas no se puede justificar una optimización concreta.
+
+### Conclusión
+
+Las 7 pruebas de trazabilidad y configuración de Azure Monitor pasaron. Verifican los spans del turno y de la decisión, los spans hijos de tools, atributos de uso y el registro de errores. No hay exportación ni resultados del workbook del agente desplegado en la evidencia disponible, así que los `operation_Id`, latencias, tokens live y paneles quedan sin dato.

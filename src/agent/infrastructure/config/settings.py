@@ -21,6 +21,7 @@ class KnowledgeBaseKind(StrEnum):
 class JudgeKind(StrEnum):
     LOCAL = "local"  # G-Eval con un modelo generativo de Foundry
     AZURE_EVALUATION = "azure_evaluation"  # decision-1
+    PANEL = "panel"  # S11: decision-1 y G-Eval, consenso: si no coinciden, el turno queda en disputa
 
 
 class AgentRuntimeKind(StrEnum):
@@ -98,6 +99,8 @@ class Settings(_EnvSettings):
     knowledge_base: KnowledgeBaseKind = KnowledgeBaseKind.LOCAL
     judge: JudgeKind = JudgeKind.LOCAL
     agent_runtime: AgentRuntimeKind = AgentRuntimeKind.REACT
+    # S10: el App Insights del equipo (Terraform la pone en la Container App). Vacía: sin telemetría
+    applicationinsights_connection_string: str = ""
     foundry: FoundrySettings = Field(default_factory=FoundrySettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
