@@ -240,3 +240,44 @@ Primero revisaría la disponibilidad y el tiempo de respuesta del MCP para `simu
 ### Conclusión
 
 Los cuatro casos quedaron correlacionados con `operation_Id`. El saludo, la búsqueda documental y el error controlado se registraron como se esperaba; la decisión inválida quedó en rojo con `not_found`. La tool llegó al MCP, pero falló en ambos intentos: es la incidencia principal que conviene resolver. Los p95 y promedios vienen de solo 10 turnos de las últimas 24 h, así que no bastan para afirmar una tendencia estable.
+
+## Sesión 11 — Evaluación de conversaciones
+
+Equipo: `equipo-09`. Dominio: `loans`. Juez: panel (decision-1 y G-Eval).
+
+| Corrida | Conversaciones que pasan | Turnos que pasan | Turnos juzgados / en disputa | Acuerdo de los jueces | Tokens (entrada / salida) |
+|---|---|---|---|---|---|
+| Tu rama (paso 8) | 5/10 | 22/28 (78.6 %) | 19 / 0 | 100 % | 78 170 / 29 803 |
+| Tu conversación, `loans-AIE29MR` (paso 9) | 1/1 | 3/3 (100 %) | 3 / 0 | 100 % | 5 135 / 1 783 |
+| Reporte del equipo (paso 11) | No disponible: falta el reporte del capitán | No disponible | No disponible | No disponible | No disponible |
+
+### Cada conversación
+
+| Conversación | Turnos que pasan | En disputa | Control en `NO` | ¿El agente, la prueba o inestable? | Evidencia |
+|---|---|---|---|---|---|
+| `loans-c01` | 2/2 | 0 | — | Sin fallas | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c02` | 1/3 | 0 | T1 intención; T2 tools | Agente: intención incorrecta y falta la tool esperada | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c03` | 2/3 | 0 | T1 tools | Agente: no llamó la tool esperada para consultar el perfil | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c04` | 2/3 | 0 | T1 hechos | Agente: la respuesta no incluyó el rango de edad esperado | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c05` | 3/3 | 0 | — | Sin fallas | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c06` | 3/3 | 0 | — | Sin fallas | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c07` | 2/3 | 0 | T2 relevancia del juez | Agente: respuesta poco relevante para la pregunta de plazo | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c08` | 2/2 | 0 | — | Sin fallas | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c09` | 2/2 | 0 | — | Sin fallas | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-c10` | 3/4 | 0 | T2 fuentes | Agente: no recuperó/citó la fuente esperada para el glosario | `data/eval/loans-conversations-20261203-140938.json` |
+| `loans-AIE29MR` | 3/3 | 0 | — | Sin fallas: intención, fuentes y hechos pasan en los tres turnos | `data/eval/loans-conversations-20261203-142516.json` |
+
+### Lo que dijo el pipeline
+
+| Momento | Salida de `uv run eval --check` |
+|---|---|
+| Antes de subir el reporte (paso 11) | `NO: falta evals/reports/loans.json`; el reporte debe generarlo y versionarlo el capitán. |
+| Job `evaluate` del PR a `main` (paso 11) | No disponible: el PR #24 no tiene job `evaluate` (solo `test`, exitoso, y `deploy`, omitido). |
+
+### ¿Cambiaste el agente o la prueba? ¿Por qué?
+
+No cambié el agente. Añadí un caso conversacional hipotecario de tres turnos para evaluar seguimiento de contexto, fuentes y los datos numéricos de financiamiento (85 %) y límite de cuota (30 %). El panel aprobó los tres turnos.
+
+### Conclusión
+
+La rama base aprobó 5 de 10 conversaciones (22 de 28 turnos); sus fallas se concentraron en intención/tools, hechos, relevancia y fuentes. La conversación nueva aprobó sus 3 turnos, sin disputas y con acuerdo total entre jueces. Es una señal positiva para este flujo hipotecario, pero un solo caso no demuestra que el comportamiento sea estable en otros diálogos. Las cifras del reporte del equipo quedan pendientes: no encontré `evals/reports/loans.json` en `origin/equipo-09`, y el PR #24 no ejecutó `evaluate`.
