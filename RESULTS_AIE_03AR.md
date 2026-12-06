@@ -158,3 +158,46 @@ Primero confirmaría que App Insights está recibiendo los cuatro turnos y que e
 ### Conclusión
 
 Las 7 pruebas de trazabilidad y configuración de Azure Monitor pasaron. Verifican los spans del turno y de la decisión, los spans hijos de tools, atributos de uso y el registro de errores. No hay exportación ni resultados del workbook del agente desplegado en la evidencia disponible, así que los `operation_Id`, latencias, tokens live y paneles quedan sin dato.
+
+
+
+## Sesión 11 — Evaluación de conversaciones
+
+Equipo: `team-09`. Dominio: `loans`. Juez: panel (decision-1 y G-Eval).
+
+| Corrida | Conversaciones que pasan | Turnos que pasan | Turnos juzgados / en disputa | Acuerdo de los jueces | Tokens (entrada / salida) |
+|---|---|---|---|---|---|
+| Tu rama (paso 8) | 9/10 (90%) | 27/28 (96%) | 19 / 0 | 100% | 61 290 / 23 577 |
+| Tu conversación, `loans-AIE03AR` (paso 9) | 0/1 (0%) | 1/2 (50%) | 2 / 1 | 50% | 3 546 / 1 440 |
+| Reporte del equipo (paso 11) | 6/11 (55%) | 24/30 (80%) | 21 / 1 | 95% | 100 535 / 30 110 |
+
+### Cada conversación
+
+| Conversación | Turnos que pasan | En disputa | Control en `NO` | ¿El agente, la prueba o inestable? | Evidencia |
+|---|---|---|---|---|---|
+| `loans-c01` | 2/2 | — | — | Estable: pasó en la corrida base y en el reporte del equipo. | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c02` | 3/3 | — | — | Inestable: pasó en la base; el reporte del equipo marca NO en intención (t1) y tools (t2). | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c03` | 3/3 | — | — | Inestable: pasó en la base; el reporte del equipo marca NO en tools (t1). | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c04` | 2/3 | — | t1: `facts_ok` | Prueba: el hecho esperado `21 a 70 años` no coincide literalmente con la respuesta `entre 21 y 70 años`, aunque expresa el mismo rango. | `evals/conversations/loans.jsonl`; `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c05` | 3/3 | — | — | Estable: pasó en ambas corridas. | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c06` | 3/3 | — | — | Estable: pasó en ambas corridas. | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c07` | 3/3 | — | — | Inestable en el panel: en el reporte del equipo t2 queda en disputa (decision-1 no aprueba relevancia y G-Eval sí). | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c08` | 2/2 | — | — | Estable: pasó en ambas corridas. | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c09` | 2/2 | — | — | Estable: pasó en ambas corridas. | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-c10` | 4/4 | — | — | Inestable: pasó en la base; el reporte del equipo marca NO en fuentes de t2 (`loans-glossary.md`). | `data/eval/loans-conversations-20261201-153345.json`; `data/eval/loans-conversations-20261203-221330.json` |
+| `loans-AIE03AR` | 1/2 | t2 | — (falló por disputa del juez) | Inestable: t2 quedó en disputa en la primera corrida; el reporte posterior aprobó ambos turnos. | `evals/conversations/loans.AIE_03AR.jsonl`; `data/eval/loans-conversations-20261203-214953.json`; `data/eval/loans-conversations-20261203-221330.json` |
+
+### Lo que dijo el pipeline
+
+| Momento | Salida de `uv run eval --check` |
+|---|---|
+| Antes de subir el reporte (paso 11) | `NO: pasan el 55% de las conversaciones; el mínimo para desplegar es 80%` |
+| Job `evaluate` del PR a `main` (paso 11) | `NO: pasan el 55% de las conversaciones; el mínimo para desplegar es 80%` |
+
+### ¿Cambiaste el agente o la prueba? ¿Por qué?
+
+No cambié la lógica del agente en estas corridas; añadí la evaluación de conversaciones y el panel de jueces. El caso `loans-c04` revela un falso negativo del control literal de hechos: `21 a 70 años` y `entre 21 y 70 años` expresan el mismo rango. Ajustaría ese caso o el comparador para validar el dato sin exigir esa frase exacta. También revisaría las fallas variables de tools, fuentes y el desacuerdo del panel antes de cambiar el agente.
+
+### Conclusión
+
+La corrida base aprobó 9 de 10 conversaciones, pero la conversación propia quedó en 1 de 2 turnos por una disputa entre jueces. En el reporte del equipo bajó a 6 de 11 conversaciones aprobadas (55%), por debajo del umbral de CI del 80%, aunque pasó el 80% de los turnos. La comparación entre corridas expone variabilidad en tools, fuentes y veredictos; además, el caso de edad necesita una comprobación menos literal. El pipeline bloqueó correctamente el despliegue y señala que hay que estabilizar esos casos y volver a generar el reporte.
