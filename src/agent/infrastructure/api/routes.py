@@ -1,10 +1,12 @@
 import json
 import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from opentelemetry import trace
 
 from agent.application.chat_service import ChatService
 from agent.domain.errors import AgentError, ErrorKind
@@ -12,6 +14,7 @@ from agent.domain.models import AgentTurn, AnswerDelta, IntentDetected, ToolCall
 from agent.infrastructure.api.schemas import ActionDecision, ChatRequest, ChatResponse, ErrorResponse
 
 log = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 ERROR_STATUS = {
     ErrorKind.TIMEOUT: 504,
@@ -39,27 +42,50 @@ def build_router(chat_service: ChatService) -> APIRouter:
     @router.post("/chat", responses=ERROR_RESPONSES)
     def chat(chat_request: ChatRequest) -> ChatResponse:
         session_id = chat_request.session_id or uuid4()
-        return _chat_response(session_id, chat_service.handle(str(session_id), chat_request.message))
+        with request_span("POST /chat"):
+            trace_id = current_trace_id()
+            return _chat_response(session_id, chat_service.handle(str(session_id), chat_request.message), trace_id)
 
     @router.post("/chat/stream", responses=ERROR_RESPONSES, response_class=StreamingResponse)
     def chat_stream(chat_request: ChatRequest) -> StreamingResponse:
         """La misma conversación que /chat, en Server-Sent Events: start, tool_call y tool_result por cada tool, intent,
         delta…, y al final end o error."""
         session_id = chat_request.session_id or uuid4()
-        # reescribir y buscar ocurren en esta línea: si fallan, la API responde con su código HTTP como en /chat
-        events = chat_service.handle_stream(str(session_id), chat_request.message)
-        return StreamingResponse(_server_sent_events(session_id, events), media_type="text/event-stream")
+        with request_span("POST /chat/stream"):
+            trace_id = current_trace_id()  # el span del pedido: después, el generador corre fuera de su contexto
+            # reescribir y buscar ocurren en esta línea: si fallan, la API responde con su código HTTP como en /chat
+            events = chat_service.handle_stream(str(session_id), chat_request.message)
+        return StreamingResponse(_server_sent_events(session_id, events, trace_id), media_type="text/event-stream")
 
     @router.post("/chat/actions", responses=ERROR_RESPONSES)
     def decide(action: ActionDecision) -> ChatResponse:
         """S8: el asesor aprueba o rechaza la acción sensible pendiente. 404 si la sesión no tiene una con ese id."""
-        turn = chat_service.resolve(str(action.session_id), action.action_id, action.decision)
-        return _chat_response(action.session_id, turn)
+        with request_span("POST /chat/actions"):
+            trace_id = current_trace_id()
+            turn = chat_service.resolve(str(action.session_id), action.action_id, action.decision)
+            return _chat_response(action.session_id, turn, trace_id)
 
     return router
 
 
-def _chat_response(session_id: UUID, turn: AgentTurn) -> ChatResponse:
+@contextmanager
+def request_span(name: str) -> Iterator[None]:
+    """El span del pedido HTTP. Con App Insights ya lo abre la instrumentación de FastAPI; sin ella, se abre aquí para
+    que el turno tenga un trace_id que el portal pueda dibujar. Sin proveedor de trazas no hace nada."""
+    if trace.get_current_span().get_span_context().is_valid:
+        yield
+        return
+    with tracer.start_as_current_span(name, kind=trace.SpanKind.SERVER):
+        yield
+
+
+def current_trace_id() -> str | None:
+    """T4: el id de la traza en curso (el operation_Id de App Insights). None si no hay telemetría configurada."""
+    context = trace.get_current_span().get_span_context()
+    return format(context.trace_id, "032x") if context.is_valid else None
+
+
+def _chat_response(session_id: UUID, turn: AgentTurn, trace_id: str | None = None) -> ChatResponse:
     return ChatResponse(
         session_id=session_id,
         intent=turn.reply.intent,
@@ -69,10 +95,11 @@ def _chat_response(session_id: UUID, turn: AgentTurn) -> ChatResponse:
         tools=turn.tools,
         pending_action=turn.pending_action,
         blocked=turn.blocked,
+        trace_id=trace_id,
     )
 
 
-def _server_sent_events(session_id: UUID, events: Iterator[TurnEvent]) -> Iterator[str]:
+def _server_sent_events(session_id: UUID, events: Iterator[TurnEvent], trace_id: str | None = None) -> Iterator[str]:
     yield _event("start", {"session_id": str(session_id)})
     try:
         for event in events:
@@ -86,7 +113,7 @@ def _server_sent_events(session_id: UUID, events: Iterator[TurnEvent]) -> Iterat
                 case AnswerDelta(text=text):
                     yield _event("delta", {"text": text})
                 case AgentTurn():
-                    yield _event("end", _chat_response(session_id, event).model_dump(mode="json"))
+                    yield _event("end", _chat_response(session_id, event, trace_id).model_dump(mode="json"))
     except AgentError as error:
         # el 200 ya se envió: la falla viaja como un evento más, y el turno no quedó guardado
         log.warning("POST /chat/stream se cortó: %s", error, exc_info=error.__cause__)

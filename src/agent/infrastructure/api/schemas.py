@@ -27,6 +27,7 @@ class ChatResponse(BaseModel):
     tools: list[ToolResult] = []  # las tools que usó el agente en el turno, con su resultado
     pending_action: ToolCall | None = None  # S8: la acción sensible que espera la decisión del asesor
     blocked: GuardLayer | None = None  # S12: el guardrail que bloqueó el turno (input u output)
+    trace_id: str | None = None  # T4: el operation_Id del turno en App Insights; None sin telemetría
 
 
 class ActionDecision(BaseModel):

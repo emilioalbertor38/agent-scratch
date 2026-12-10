@@ -54,6 +54,11 @@ añadiera el CI. El agente las recibe con estos nombres:
 
 | `GUARDRAILS=decision` | la imagen | S12: decision-1 revisa cada mensaje y cada respuesta; si decision-1 no responde, el turno falla (no se atiende sin guardia) |
 | `GUARD_THRESHOLD` | el código (`settings.py`, por defecto 0.5) | S12: el umbral calibrado con `uv run eval --guardrail` |
+| `PORTAL_TRACE_URL` | opcional, variable de la Container App | portal: enlace a la traza en App Insights, con `{trace_id}` donde va el operation_Id |
+
+**Portal web.** La misma imagen sirve `/portal` (la raíz `/` redirige ahí): una página para conversar con el agente,
+aprobar o rechazar la acción sensible y ver la traza de cada turno. La traza sale de los mismos spans que van a App
+Insights (las últimas 200 quedan en memoria, sin texto de la conversación); sin App Insights, el portal igual las dibuja.
 
 El contenedor escucha en el **8000** con un usuario sin privilegios; el ingress de la Container App apunta a ese puerto.
 

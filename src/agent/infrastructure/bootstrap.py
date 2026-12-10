@@ -4,6 +4,7 @@ Arranque: uv run uvicorn agent.infrastructure.bootstrap:create_app --factory --r
 """
 
 import logging
+from functools import cache
 from urllib.parse import urlparse
 
 from azure.cosmos import CosmosClient
@@ -14,6 +15,8 @@ from fastapi import FastAPI
 from agent.application.chat_service import ChatService
 from agent.domain.errors import AgentError
 from agent.domain.ports import AgentRuntime, ConversationStore, Embedder, Guardrail, Judge, KnowledgeBase, Tools
+from agent.infrastructure.api import trace_store
+from agent.infrastructure.api.portal import build_portal_router
 from agent.infrastructure.api.routes import agent_error_handler, build_router
 from agent.infrastructure.config.settings import (
     AgentRuntimeKind,
@@ -229,10 +232,21 @@ def create_app(
     guardrail: Guardrail | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
+    spans = None
     if chat_model is None:  # tests: nunca telemetría
         configure_telemetry(settings)
+        spans = _portal_spans()  # el portal dibuja las trazas recientes con o sin App Insights
     chat_service = build_chat_service(settings, chat_model, embedder, knowledge_base, tools, guardrail)
     app = FastAPI(title=f"agent-{settings.domain}")
     app.include_router(build_router(chat_service))
+    app.include_router(build_portal_router(settings, spans))
     app.add_exception_handler(AgentError, agent_error_handler)
     return app
+
+
+@cache
+def _portal_spans() -> trace_store.RecentSpans:
+    """Uno por proceso: crear la app dos veces no debe engancharlo dos veces al proveedor de trazas."""
+    spans = trace_store.RecentSpans()
+    trace_store.install(spans)
+    return spans

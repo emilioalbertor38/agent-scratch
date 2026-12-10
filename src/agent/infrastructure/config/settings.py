@@ -109,6 +109,8 @@ class Settings(_EnvSettings):
     guardrails: GuardrailKind = GuardrailKind.OFF  # S12
     # S12: desde qué probabilidad bloquea. Se calibra con uv run eval --guardrail: el más bajo sin falsos positivos
     guard_threshold: float = Field(0.5, ge=0, le=1)
+    # Portal: enlace a la traza de un turno en App Insights, con {trace_id} donde va el operation_Id. Vacío: sin enlace
+    portal_trace_url: str = ""
     foundry: FoundrySettings = Field(default_factory=FoundrySettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
